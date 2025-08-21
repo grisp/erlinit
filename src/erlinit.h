@@ -71,6 +71,7 @@ struct erlinit_options {
     char *limits;
     int x_pivot_root_on_overlayfs;
     char *core_pattern;
+    char *siblings;
 };
 
 extern struct erlinit_options options;
@@ -95,6 +96,7 @@ void fatal(const char *fmt, ...);
 
 // Configuration loading
 void merge_config(int argc, char *argv[], int *merged_argc, char **merged_argv);
+int load_config(const char *filename, char **argv, int max_args);
 
 // Argument parsing
 void parse_args(int argc, char *argv[]);
@@ -128,10 +130,10 @@ int seedrng(void);
 
 // Utility functions
 void trim_whitespace(char *s);
+char *join_path(const char *dir, const char *file);
 
 #ifdef __APPLE__
 #include "compat.h"
 #endif
 
 #endif // ERLINIT_H
-

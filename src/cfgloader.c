@@ -8,6 +8,7 @@
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
+#include <errno.h>
 
 static int parse_config_line(char *line, char **argv, int max_args)
 {
@@ -105,7 +106,7 @@ static char *get_line(char *line, int max_len, FILE *fp)
 
 // This is a very simple config file parser that extracts
 // commandline arguments from the specified file.
-static int load_config(const char *filename,
+int load_config(const char *filename,
                        char **argv,
                        int max_args)
 {
@@ -146,5 +147,3 @@ void merge_config(int argc, char *argv[], int *merged_argc, char **merged_argv)
     memcpy(&merged_argv[*merged_argc], &argv[1], (argc - 1) * sizeof(char **));
     *merged_argc += argc - 1;
 }
-
-

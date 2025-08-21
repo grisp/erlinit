@@ -41,7 +41,8 @@ struct erlinit_options options = {
     .shutdown_report = NULL,
     .limits = NULL,
     .x_pivot_root_on_overlayfs = 0,
-    .core_pattern = NULL
+    .core_pattern = NULL,
+    .siblings = NULL
 };
 
 enum erlinit_option_value {
@@ -79,6 +80,7 @@ enum erlinit_option_value {
     OPT_TTY_OPTIONS,
     OPT_SHUTDOWN_REPORT,
     OPT_CORE_PATTERN,
+    OPT_SIBLINGS,
 
     // Experimental
     OPT_X_PIVOT_ROOT_ON_OVERLAYFS
@@ -115,6 +117,7 @@ static struct option long_options[] = {
     {"limits", required_argument, 0, OPT_LIMIT},
     {"x-pivot-root-on-overlayfs", no_argument, 0, OPT_X_PIVOT_ROOT_ON_OVERLAYFS},
     {"core-pattern", required_argument, 0, OPT_CORE_PATTERN},
+    {"siblings", required_argument, 0, OPT_SIBLINGS},
     {0,     0,      0, 0 }
 };
 
@@ -232,6 +235,9 @@ void parse_args(int argc, char *argv[])
             break;
         case OPT_CORE_PATTERN: // --core-pattern
             SET_STRING_OPTION(options.core_pattern);
+            break;
+        case OPT_SIBLINGS: // --siblings /path/to/siblings
+            SET_STRING_OPTION(options.siblings);
             break;
         default:
             // getopt prints a warning, so we don't have to
