@@ -132,6 +132,15 @@ OVERRIDE(FILE *, fopen, (const char *pathname, const char *mode))
     return ORIGINAL(fopen)(new_path, mode);
 }
 
+OVERRIDE(DIR *, opendir, (const char *pathname))
+{
+    char new_path[PATH_MAX];
+    if (fixup_path(pathname, new_path) < 0)
+        return NULL;
+
+    return ORIGINAL(opendir)(new_path);
+}
+
 OVERRIDE(pid_t, getpid, ())
 {
     pid_t real_pid = ORIGINAL(getpid)();
