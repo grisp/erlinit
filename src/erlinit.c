@@ -63,6 +63,14 @@ struct erl_run_info {
     char *vmargs_path;
 };
 
+typedef struct _SiblingsInfo {
+    int sibling_count;
+    struct sibling_args {
+        int argc;
+        char *argv[MAX_ARGC];
+    } *sibling_args;
+} SiblingsInfo;
+
 static void erlinit_asprintf(char **strp, const char *fmt, ...)
 {
     // Free *strp afterwards if this is being called a second time.
@@ -672,12 +680,7 @@ static char **concat_options(char **argv, const char *option, int append)
     return argv;
 }
 
-static void child()
-{
-    update_time();
-
-    mount_filesystems();
-
+static void run_erlexec() {
     // Locate everything needed to configure the environment
     // and pass to erlexec.
     struct erl_run_info run_info;
@@ -693,13 +696,6 @@ static void child()
     // Set up the environment for running erlang.
     setup_environment(&run_info);
 
-    // Set up the minimum networking we need for Erlang.
-    setup_networking();
-
-    // Warn the user if they're on an inactive TTY
-    if (options.warn_unused_tty)
-        warn_unused_tty();
-
     // Set the working directory. First try a directory specified
     // in the options, but if that doesn't work, go to the root of
     // the release.
@@ -708,16 +704,6 @@ static void child()
         OK_OR_FATAL(chdir(run_info.release_base_dir), "Cannot chdir to release directory (%s)",
                     run_info.release_base_dir);
     }
-
-    // Restore the seed for the random number generator (failures ignored)
-    //
-    // This has to happen after `mount_filesystems()` and setting up the
-    // environment. Running it before pre_run_exec allows that program to use
-    // random numbers.
-    //
-    // It's not uncommon for pre_run_exec to be used to start hardware entropy
-    // daemons to help with random number generation too.
-    seedrng();
 
     // Optionally run a "pre-run" program
     if (options.pre_run_exec)
@@ -821,6 +807,32 @@ static void child()
     fatal("execvp failed to run %s: %s", exec_path, strerror(errno));
 }
 
+static void child()
+{
+    update_time();
+
+    mount_filesystems();
+
+    // Set up the minimum networking we need for Erlang.
+    setup_networking();
+
+    // Warn the user if they're on an inactive TTY
+    if (options.warn_unused_tty)
+        warn_unused_tty();
+
+    // Restore the seed for the random number generator (failures ignored)
+    //
+    // This has to happen after `mount_filesystems()` and setting up the
+    // environment. Running it before pre_run_exec allows that program to use
+    // random numbers.
+    //
+    // It's not uncommon for pre_run_exec to be used to start hardware entropy
+    // daemons to help with random number generation too.
+    seedrng();
+
+    run_erlexec();
+}
+
 static void disable_core_dumps()
 {
     if (set_core_pattern("|/bin/false") < 0)
@@ -920,6 +932,50 @@ static void read_reboot_args(char *args, size_t max_length)
     fclose(fp);
 }
 
+static void get_siblings_args(SiblingsInfo *siblings) {
+    // Count all files in the siblings directory
+    DIR *dir = opendir(options.siblings);
+    if (dir == NULL) {
+        warn("Failed to open siblings directory \'%s\'", options.siblings);
+        return;
+    }
+    struct dirent *ent;
+    while ((ent = readdir(dir)) != NULL) {
+        if (ent->d_type == DT_REG) {
+            siblings->sibling_count++;
+        }
+    }
+    //debug("sibling_count: %d", siblings->sibling_count);
+    rewinddir(dir);
+    siblings->sibling_args = malloc(siblings->sibling_count * sizeof(struct sibling_args));
+    int i = 0;
+    // Process each file
+    while ((ent = readdir(dir)) != NULL) {
+        if (ent->d_type == DT_REG) {
+            char *filename = join_path(options.siblings, ent->d_name);
+            //debug("loading config %s", filename);
+            siblings->sibling_args[i].argc = load_config(filename,
+                                                         siblings->sibling_args[i].argv,
+                                                         MAX_ARGC);
+            //debug("sibling %d, num of arguments: %d", i, siblings->sibling_args[i].argc);
+            i++;
+        }
+    }
+    closedir(dir);
+}
+
+static void fork_extra_processes(SiblingsInfo *siblings) {
+    debug("fork_extra_processes: %d", siblings->sibling_count);
+    for (int i = 0; i < siblings->sibling_count; i++) {
+        parse_args(siblings->sibling_args[i].argc, siblings->sibling_args[i].argv);
+        pid_t pid = fork();
+        if (pid == 0) {
+            run_erlexec();
+            exit(1);
+        }
+    }
+}
+
 static void fork_and_wait(struct erlinit_exit_info *exit_info)
 {
     sigset_t mask;
@@ -949,6 +1005,13 @@ static void fork_and_wait(struct erlinit_exit_info *exit_info)
 
         child();
         exit(1);
+    }
+
+    if (options.siblings) {
+        SiblingsInfo siblings = {0, NULL};
+        get_siblings_args(&siblings);
+        fork_extra_processes(&siblings);
+        free(siblings.sibling_args);
     }
 
     exit_info->wait_status = 0;
